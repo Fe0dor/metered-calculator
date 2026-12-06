@@ -21,3 +21,6 @@ uname -sr
 docker version
 docker build .
 docker compose up -d --wait --wait-timeout 90
+
+# A live foreground WSL command keeps the distribution and port forwarding active.
+exec docker compose wait calculator
