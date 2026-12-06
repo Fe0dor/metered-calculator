@@ -18,6 +18,10 @@ jobs:
         run: docker compose up -d --wait --wait-timeout 60
       - name: Check HTTP API and billing
         run: python3 tests/smoke.py
+      - name: Check browser retries and balances across tabs
+        run: |
+          python3 -m pip install -r tests/requirements.txt
+          python3 tests/browser.py
       - name: Check wallet persistence across container replacement
         run: |
           token=$(curl -fsS -X POST http://localhost:8080/wallets | jq -er .token)
@@ -54,3 +58,7 @@ jobs:
       - name: Check HTTP API and billing from Windows
         shell: pwsh
         run: python tests/smoke.py
+      - name: Check browser retries and balances across tabs
+        run: |
+          python -m pip install -r tests/requirements.txt
+          python tests/browser.py

@@ -1,8 +1,11 @@
 const el = (id) => document.getElementById(id);
 const walletKey = "metered-calculator.wallet";
-let token = localStorage.getItem(walletKey);
-let balance = 0;
-let pending = null;
+const pendingKey = "metered-calculator.pending";
+const balanceSignal = "metered-calculator.balanceChanged";
+let pending = JSON.parse(sessionStorage.getItem(pendingKey));
+let token = pending?.token ?? localStorage.getItem(walletKey);
+let balance = null;
+let busy = true;
 
 async function request(path, options = {}) {
   const response = await fetch(path, {
@@ -21,40 +24,59 @@ async function request(path, options = {}) {
   return data;
 }
 
-function updateBalance(value) {
-  balance = value;
-  el("balance").textContent = String(value) + " кр.";
-  el("submit").disabled = value < 1;
-  el("new").hidden = value > 0;
+function render() {
+  el("balance").textContent = balance === null ? "…" : balance + " кр.";
+  el("submit").disabled = busy || (!pending && !(balance > 0));
+  el("submit").textContent = pending ? "Повторить запрос" : "Рассчитать · 1 кредит";
+  for (const id of ["left", "op", "right"]) el(id).disabled = !!pending;
+  el("new").disabled = busy;
+  el("new").hidden = !!pending || (token !== null && balance !== 0);
+}
+
+async function refreshBalance() {
+  const wallet = token;
+  const data = await request("/wallet");
+  if (wallet === token) {
+    // A wallet can only spend credits. An older response must not raise its balance.
+    balance = balance === null ? data.balance : Math.min(balance, data.balance);
+    render();
+  }
 }
 
 async function openWallet() {
   const data = await request("/wallets", { method: "POST" });
   token = data.token;
   localStorage.setItem(walletKey, token);
-  pending = null;
+  balance = data.balance;
   el("result").textContent = "—";
-  updateBalance(data.balance);
+}
+
+function clearPending() {
+  sessionStorage.removeItem(pendingKey);
+  pending = null;
 }
 
 async function initialize() {
-  el("new").disabled = true;
-  el("status").textContent = "";
   try {
-    if (token) {
-      updateBalance((await request("/wallet")).balance);
-    } else {
-      await openWallet();
+    if (pending) {
+      const body = JSON.parse(pending.body);
+      el("left").value = body.left;
+      el("right").value = body.right;
+      el("op").value = body.operator;
+      el("status").textContent = "Ответ на предыдущий расчёт не получен. Повторите запрос.";
     }
+    if (token) await refreshBalance();
+    else await openWallet();
   } catch (error) {
     if (error.status === 401) {
-      localStorage.removeItem(walletKey);
+      if (localStorage.getItem(walletKey) === token) localStorage.removeItem(walletKey);
+      clearPending();
       token = null;
     }
     el("status").textContent = error.message;
-    el("new").hidden = !!token;
   } finally {
-    el("new").disabled = false;
+    busy = false;
+    render();
   }
 }
 
@@ -68,43 +90,72 @@ function requestId() {
 }
 
 el("new").addEventListener("click", async () => {
-  el("new").disabled = true;
+  busy = true;
+  render();
   try {
     await openWallet();
     el("status").textContent = "";
   } catch (error) {
     el("status").textContent = error.message;
   } finally {
-    el("new").disabled = false;
+    busy = false;
+    render();
   }
 });
 
 el("calc").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (el("submit").disabled) return;
-  el("submit").disabled = true;
-  const body = JSON.stringify({
-    left: el("left").value.trim().replace(",", "."),
-    right: el("right").value.trim().replace(",", "."),
-    operator: el("op").value,
-  });
-  if (!pending || pending.body !== body) pending = { body, key: requestId() };
+  busy = true;
   try {
-    const data = await request("/calculate", {
+    if (!pending) {
+      const body = JSON.stringify({
+        left: el("left").value.trim().replace(",", "."),
+        right: el("right").value.trim().replace(",", "."),
+        operator: el("op").value,
+      });
+      const attempt = { token, key: requestId(), body };
+      sessionStorage.setItem(pendingKey, JSON.stringify(attempt));
+      pending = attempt;
+    }
+    render();
+    const receipt = await request("/calculate", {
       method: "POST",
-      body,
+      body: pending.body,
       headers: { "Content-Type": "application/json", "Idempotency-Key": pending.key },
     });
-    pending = null;
-    el("result").textContent = data.result;
-    updateBalance(data.balance);
+    const key = pending.key;
+    clearPending();
+    el("result").textContent = receipt.result;
     el("status").textContent = "Списан 1 кредит.";
+    localStorage.setItem(balanceSignal, key);
+    try {
+      await refreshBalance();
+    } catch {
+      balance = null;
+      el("status").textContent = "Расчёт оплачен. Обновите страницу, чтобы проверить баланс.";
+    }
   } catch (error) {
+    if ([400, 401, 402, 409].includes(error.status) && pending) {
+      clearPending();
+      if (error.status === 402) balance = 0;
+    }
     el("status").textContent = error.message;
-    if (error.status === 402) updateBalance(0);
   } finally {
-    el("submit").disabled = balance < 1;
+    busy = false;
+    render();
   }
+});
+
+function syncWallet() {
+  if (token) refreshBalance().catch((error) => { el("status").textContent = error.message; });
+}
+
+window.addEventListener("storage", (event) => {
+  if (event.key === balanceSignal) syncWallet();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") syncWallet();
 });
 
 initialize();
