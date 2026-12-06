@@ -1,10 +1,19 @@
 const el = (id) => document.getElementById(id);
 const walletKey = "metered-calculator.wallet";
 const pendingKey = "metered-calculator.pending";
+const paymentKey = "metered-calculator.payment";
 const balanceSignal = "metered-calculator.balanceChanged";
 let pending = JSON.parse(sessionStorage.getItem(pendingKey));
 let token = pending?.token ?? localStorage.getItem(walletKey);
+let payment = JSON.parse(sessionStorage.getItem(paymentKey));
 let balance = null;
+let balanceRequest = 0;
+let confirmationTimer;
+const cardFields = {
+  "card-number": "6767 6767 6767 6767",
+  "card-expiry": "12/99",
+  "card-cvc": "123",
+};
 let busy = true;
 
 async function request(path, options = {}) {
@@ -29,16 +38,23 @@ function render() {
   el("submit").disabled = busy || (!pending && !(balance > 0));
   el("submit").textContent = pending ? "Повторить запрос" : "Рассчитать · 1 кредит";
   for (const id of ["left", "op", "right"]) el(id).disabled = !!pending;
+  el("open-payment").hidden = !token || !!pending || (balance !== 0 && payment?.token !== token);
+  el("open-payment").disabled = busy;
+  el("pay").disabled = busy;
+  el("credit-package").disabled = busy || payment?.token === token && payment !== null;
+  el("close-payment").disabled = busy;
+  el("fill-card").disabled = busy;
+  for (const id of Object.keys(cardFields)) el(id).disabled = busy;
   el("new").disabled = busy;
-  el("new").hidden = !!pending || (token !== null && balance !== 0);
+  el("new").hidden = !!pending || token !== null;
 }
 
 async function refreshBalance() {
   const wallet = token;
+  const version = ++balanceRequest;
   const data = await request("/wallet");
-  if (wallet === token) {
-    // A wallet can only spend credits. An older response must not raise its balance.
-    balance = balance === null ? data.balance : Math.min(balance, data.balance);
+  if (wallet === token && version === balanceRequest) {
+    balance = data.balance;
     render();
   }
 }
@@ -71,6 +87,7 @@ async function initialize() {
     if (error.status === 401) {
       if (localStorage.getItem(walletKey) === token) localStorage.removeItem(walletKey);
       clearPending();
+      clearPayment();
       token = null;
     }
     el("status").textContent = error.message;
@@ -97,6 +114,81 @@ el("new").addEventListener("click", async () => {
     el("status").textContent = "";
   } catch (error) {
     el("status").textContent = error.message;
+  } finally {
+    busy = false;
+    render();
+  }
+});
+
+function clearPayment() {
+  sessionStorage.removeItem(paymentKey);
+  payment = null;
+}
+
+el("open-payment").addEventListener("click", () => {
+  el("payment-status").textContent = payment?.token === token
+    ? "Ответ на предыдущее пополнение не получен. Повторите оплату."
+    : "";
+  if (payment?.token === token) {
+    el("credit-package").value = String(payment.credits ?? 10);
+  }
+  el("payment").showModal();
+});
+
+el("fill-card").addEventListener("click", () => {
+  for (const [id, value] of Object.entries(cardFields)) el(id).value = value;
+});
+
+el("close-payment").addEventListener("click", () => el("payment").close());
+el("payment").addEventListener("cancel", (event) => {
+  if (busy) event.preventDefault();
+});
+el("payment").addEventListener("close", () => el("payment-form").reset());
+
+el("payment-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy || !token) return;
+  const credits = Number(el("credit-package").value);
+  busy = true;
+  el("payment-status").textContent = "";
+  render();
+  try {
+    if (payment?.token !== token) {
+      const attempt = { token, key: requestId(), credits };
+      sessionStorage.setItem(paymentKey, JSON.stringify(attempt));
+      payment = attempt;
+    }
+    const key = payment.key;
+    const receipt = await request("/wallet/top-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      body: JSON.stringify({ credits: payment.credits ?? 10 }),
+    });
+    clearPayment();
+    el("payment").close();
+    el("status").textContent = `Начислено ${receipt.credits} кредитов.`;
+    const confirmation = el("payment-confirmation");
+    confirmation.hidden = false;
+    clearTimeout(confirmationTimer);
+    confirmationTimer = setTimeout(() => { confirmation.hidden = true; }, 3000);
+    localStorage.setItem(balanceSignal, key);
+    try {
+      await refreshBalance();
+    } catch {
+      balance = null;
+      el("status").textContent = "Пополнение принято. Обновите страницу, чтобы проверить баланс.";
+    }
+  } catch (error) {
+    if ([400, 401, 409].includes(error.status)) clearPayment();
+    if (error.status === 401) {
+      if (localStorage.getItem(walletKey) === token) localStorage.removeItem(walletKey);
+      token = null;
+      balance = null;
+    }
+    if (error.status === 409) syncWallet();
+    el("payment-status").textContent = error.status
+      ? error.message
+      : "Ответ не получен. Повторите оплату.";
   } finally {
     busy = false;
     render();

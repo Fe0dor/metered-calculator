@@ -16,10 +16,12 @@ ASSETS = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
+    "/cat.jpeg": ("cat.jpeg", "image/jpeg"),
 }
 NUMBER = re.compile(r"-?[0-9]{1,14}(?:\.[0-9]{1,10})?")
 STARTING_CREDITS = 10
 PRICE = 1
+TOP_UP_PACKAGES = (10, 25, 50)
 
 
 class ApiError(Exception):
@@ -50,7 +52,15 @@ def initialize():
                 balance INTEGER NOT NULL,
                 PRIMARY KEY (token, request_id)
             );
+            CREATE TABLE IF NOT EXISTS top_ups (
+                token TEXT NOT NULL REFERENCES wallets(token),
+                request_id TEXT NOT NULL,
+                credits INTEGER NOT NULL,
+                balance INTEGER NOT NULL,
+                PRIMARY KEY (token, request_id)
+            );
         """)
+        db.execute("UPDATE wallets SET balance=? WHERE balance=0", (STARTING_CREDITS,))
 
 
 def balance(db, token):
@@ -84,11 +94,15 @@ def expression(body):
     return json.dumps([*values, op]), rendered if result else "0"
 
 
-def calculate(db, token, body, request_id):
+def idempotency_key(request_id):
     try:
-        key = str(UUID(request_id or ""))
+        return str(UUID(request_id or ""))
     except ValueError:
         raise ApiError(400, "В заголовке Idempotency-Key нужен UUID.") from None
+
+
+def calculate(db, token, body, request_id):
+    key = idempotency_key(request_id)
     signature, result = expression(body)
     db.execute("BEGIN IMMEDIATE")
     available = balance(db, token)
@@ -108,12 +122,33 @@ def calculate(db, token, body, request_id):
     return {"result": result, "balance": remaining, "cost": PRICE}
 
 
+def top_up(db, token, request_id, credits):
+    key = idempotency_key(request_id)
+    if type(credits) is not int or credits not in TOP_UP_PACKAGES:
+        raise ApiError(400, "Выберите пакет на 10, 25 или 50 кредитов.")
+    db.execute("BEGIN IMMEDIATE")
+    available = balance(db, token)
+    receipt = db.execute(
+        "SELECT credits, balance FROM top_ups WHERE token=? AND request_id=?",
+        (token, key),
+    ).fetchone()
+    if receipt is not None:
+        if receipt[0] != credits:
+            raise ApiError(409, "Этот ключ уже использован для другого пакета.")
+        return {"credits": receipt[0], "balance": receipt[1]}
+    if available != 0:
+        raise ApiError(409, "Пополнение доступно, когда кредиты закончились.")
+    db.execute("UPDATE wallets SET balance=? WHERE token=?", (credits, token))
+    db.execute("INSERT INTO top_ups VALUES (?, ?, ?, ?)", (token, key, credits, credits))
+    return {"credits": credits, "balance": credits}
+
+
 class Handler(BaseHTTPRequestHandler):
     def send_data(self, status, payload, mime="application/json"):
         if mime == "application/json":
             payload = json.dumps(payload, ensure_ascii=False).encode()
         self.send_response(status)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime if mime.startswith("image/") else mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -148,6 +183,7 @@ class Handler(BaseHTTPRequestHandler):
             # Probe both schema and write access without retaining a wallet.
             db.execute("INSERT INTO wallets VALUES (?, 0)", (secrets.token_urlsafe(32),))
             db.execute("SELECT result FROM receipts LIMIT 0")
+            db.execute("SELECT credits FROM top_ups LIMIT 0")
             db.rollback()
             return 200, {"status": "ready"}
         if route == ("POST", "/wallets"):
@@ -158,6 +194,17 @@ class Handler(BaseHTTPRequestHandler):
         token = auth[7:] if auth.startswith("Bearer ") else ""
         if route == ("GET", "/wallet"):
             return 200, {"balance": balance(db, token)}
+        if route == ("POST", "/wallet/top-up"):
+            # Older clients omit the body for the original 10-credit package.
+            credits = 10
+            if self.headers.get("Transfer-Encoding"):
+                raise ApiError(400, "Передайте JSON с выбранным пакетом.")
+            if self.headers.get("Content-Length", "0") != "0":
+                body = self.json_body()
+                if body.keys() != {"credits"}:
+                    raise ApiError(400, "Передайте только размер пакета в поле credits.")
+                credits = body["credits"]
+            return 200, top_up(db, token, self.headers.get("Idempotency-Key"), credits)
         if route == ("POST", "/calculate"):
             return 200, calculate(db, token, self.json_body(), self.headers.get("Idempotency-Key"))
         raise ApiError(404, "Адрес не найден.")

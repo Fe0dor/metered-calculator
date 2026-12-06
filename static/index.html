@@ -30,7 +30,41 @@
       </div>
     </section>
     <p id="status" role="status"></p>
+    <button id="open-payment" type="button" hidden>Пополнить баланс</button>
     <button id="new" hidden>Открыть учебный кошелёк · 10 кредитов</button>
+    <dialog id="payment" aria-labelledby="payment-title" aria-describedby="payment-note">
+      <form id="payment-form" autocomplete="off">
+        <h2 id="payment-title">Пополнение баланса</h2>
+        <p id="payment-note">Учебная оплата. Используйте только тестовую карту. Выберите пакет кредитов.</p>
+        <label class="credit-package">Сколько кредитов добавить
+          <select id="credit-package" autofocus>
+            <option value="10">10 кредитов</option>
+            <option value="25">25 кредитов</option>
+            <option value="50">50 кредитов</option>
+          </select>
+        </label>
+        <label>Номер тестовой карты
+          <input id="card-number" inputmode="numeric" pattern="[0-9](?: *[0-9]){11,18}"
+                 title="От 12 до 19 цифр, с пробелами или без" required>
+        </label>
+        <div class="card-details">
+          <label>Срок действия
+            <input id="card-expiry" inputmode="numeric" pattern="(?:0[1-9]|1[0-2])/[0-9]{2}" title="ММ/ГГ" placeholder="ММ/ГГ" maxlength="5" required>
+          </label>
+          <label>CVC
+            <input id="card-cvc" inputmode="numeric" pattern="[0-9]{3,4}" title="3 или 4 цифры" maxlength="4" required>
+          </label>
+        </div>
+        <button id="fill-card" class="secondary" type="button">Заполнить тестовой картой</button>
+        <p id="payment-status" role="status"></p>
+        <button id="pay" type="submit">Оплатить · учебный платёж</button>
+        <button id="close-payment" class="secondary" type="button">Закрыть</button>
+      </form>
+    </dialog>
+    <aside id="payment-confirmation" hidden>
+      <img src="/cat.jpeg" alt="Кот" width="584" height="358">
+      <strong>Спасибо за платёж</strong>
+    </aside>
   </main>
 </body>
 </html>

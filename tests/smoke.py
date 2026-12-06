@@ -71,5 +71,30 @@ class CalculatorTests(unittest.TestCase):
         self.assertEqual(call("/wallet", token=self.token)[1]["balance"], 0)
 
 
+    def test_top_up_retries_and_resumes_calculation(self):
+        def top_up(key, credits=25):
+            return call("/wallet/top-up", post=True, token=self.token, key=key,
+                        body={"credits": credits})
+
+        self.assertEqual(call("/wallet/top-up", post=True, key=str(uuid4()))[0], 401)
+        self.assertEqual(top_up("invalid")[0], 400)
+        for credits in (0, 100, "25", 25.0, True):
+            self.assertEqual(top_up(str(uuid4()), credits)[0], 400)
+        self.assertEqual(top_up(str(uuid4()))[0], 409)
+        for _ in range(10):
+            self.assertEqual(self.calculate()[0], 200)
+
+        key = str(uuid4())
+        with ThreadPoolExecutor(4) as pool:
+            replies = list(pool.map(top_up, [key, key, key, str(uuid4())]))
+        receipt = (200, {"credits": 25, "balance": 25})
+        self.assertEqual(replies[:3], [receipt] * 3)
+        self.assertEqual(replies[3][0], 409)
+        self.assertEqual(self.calculate()[1]["balance"], 24)
+        self.assertEqual(top_up(key, 50)[0], 409)
+        self.assertEqual(top_up(key), receipt)
+        self.assertEqual(call("/wallet", token=self.token), (200, {"balance": 24}))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -94,5 +94,57 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(call("/wallet", token=self.token), (200, {"balance": 7}))
 
 
+    def test_top_up_replays_after_lost_response(self):
+        page = self.page
+        second = self.context.new_page()
+        second.goto(BASE)
+        for _ in range(10):
+            page.locator("#submit").click()
+        expect(second.locator("#balance")).to_have_text("0 кр.")
+        expect(page.locator("#result")).to_have_text("16")
+
+        attempts = []
+
+        def intercept(route):
+            self.assertEqual(route.request.post_data_json, {"credits": 50})
+            attempts.append(route.request.headers["idempotency-key"])
+            response = route.fetch()
+            self.assertEqual(response.status, 200)
+            if len(attempts) == 1:
+                route.abort()
+            else:
+                route.fulfill(response=response)
+
+        page.route("**/wallet/top-up", intercept)
+        page.locator("#open-payment").click()
+        page.locator("#credit-package").select_option("50")
+        page.locator("#fill-card").click()
+        expect(page.locator("#card-number")).to_have_value("6767 6767 6767 6767")
+        page.locator("#card-number").fill("5555555555554444")
+        page.locator("#card-expiry").fill("08/31")
+        page.locator("#card-cvc").fill("9876")
+        page.locator("#pay").click()
+        expect(page.locator("#payment-status")).to_contain_text("Ответ не получен")
+        page.reload()
+        expect(page.locator("#balance")).to_have_text("50 кр.")
+        page.locator("#open-payment").click()
+        expect(page.locator("#credit-package")).to_have_value("50")
+        expect(page.locator("#credit-package")).to_be_disabled()
+        page.locator("#fill-card").click()
+        page.locator("#pay").click()
+        expect(page.locator("#payment")).not_to_be_visible()
+        confirmation = page.locator("#payment-confirmation")
+        expect(confirmation).to_be_visible()
+        expect(confirmation).to_contain_text("Спасибо за платёж")
+        self.assertTrue(confirmation.locator("img").evaluate("(image) => image.naturalWidth > 0"))
+        expect(second.locator("#balance")).to_have_text("50 кр.")
+        expect(confirmation).to_be_hidden(timeout=4500)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(attempts[0], attempts[1])
+        page.locator("#submit").click()
+        expect(page.locator("#balance")).to_have_text("49 кр.")
+        self.assertEqual(call("/wallet", token=self.token), (200, {"balance": 49}))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
