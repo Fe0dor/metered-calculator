@@ -39,6 +39,21 @@ docker compose down
 
 Браузерные тесты запускаются при работающем сервисе. В окружении Python установите Playwright командой `python -m pip install -r tests/requirements.txt`, затем выполните `python tests/browser.py`. Нужен установленный Google Chrome. Тесты прерывают доставку ответа после списания, восстанавливают запрос после обновления страницы и сверяют остаток между двумя вкладками. Оба сценария входят в CI на Linux и Windows.
 
+## Образ в GHCR
+
+После успешных проверок кода и тестов на Linux и Windows каждый push в `main` запускает две нативные сборки. Раннеры AMD64 и ARM64 запускают каждый свой образ и проверяют `/health`. Только после обеих проверок CI публикует эти образы в GitHub Container Registry под общим тегом с полным SHA коммита. Docker выбирает архитектуру при скачивании.
+
+Из каталога репозитория на проверенном коммите в Bash или zsh выполните:
+
+```sh
+image="ghcr.io/fe0dor/metered-calculator:$(git rev-parse HEAD)"
+docker buildx imagetools inspect "$image"
+docker pull "$image"
+docker run -d --name calculator-ghcr -p 8081:8080 -v calculator-ghcr-data:/app/data "$image"
+```
+
+Затем откройте [калькулятор на порту 8081](http://localhost:8081/). Полное имя опубликованного образа также указано в сводке успешного прогона GitHub Actions.
+
 ## HTTP API
 
 | Метод и путь | Назначение |
