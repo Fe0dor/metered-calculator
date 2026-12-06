@@ -1,0 +1,33 @@
+name: Container CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build .
+      - name: Start Compose and wait for readiness
+        run: docker compose up -d --wait --wait-timeout 60
+      - name: Check HTTP API and billing
+        run: python3 tests/smoke.py
+      - name: Check wallet persistence across container replacement
+        run: |
+          token=$(curl -fsS -X POST http://localhost:8080/wallets | jq -er .token)
+          docker compose up -d --force-recreate --wait --wait-timeout 60
+          curl -fsS -H "Authorization: Bearer $token" http://localhost:8080/wallet | jq -e '.balance == 10'
+      - name: Check files in the image
+        run: |
+          docker compose exec -T calculator python -c "from pathlib import Path; assert {p.name for p in Path('/app').iterdir()} == {'server.py', 'static', 'data'}"
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Stop Compose
+        if: always()
+        run: docker compose down -v

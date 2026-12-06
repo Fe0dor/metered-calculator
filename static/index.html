@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Счётчик — платный калькулятор</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Счётчик<span>.</span></h1>
+    <p>Калькулятор с учебным кошельком. Один успешный расчёт стоит один кредит.</p>
+    <section aria-label="Калькулятор">
+      <header>Баланс кошелька <strong id="balance">…</strong></header>
+      <form id="calc">
+        <div class="inputs">
+          <label>Первое число<input id="left" inputmode="decimal" value="12" required></label>
+          <label>Операция<select id="op">
+            <option value="+">+</option><option value="-">−</option>
+            <option value="*">×</option><option value="/">÷</option>
+          </select></label>
+          <label>Второе число<input id="right" inputmode="decimal" value="4" required></label>
+        </div>
+        <button id="submit" disabled>Рассчитать · 1 кредит</button>
+      </form>
+      <div class="receipt" aria-live="polite">
+        <small>Последний результат</small>
+        <output id="result">—</output>
+      </div>
+    </section>
+    <p id="status" role="status"></p>
+    <button id="new" hidden>Открыть учебный кошелёк · 10 кредитов</button>
+  </main>
+</body>
+</html>

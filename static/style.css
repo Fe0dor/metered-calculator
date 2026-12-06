@@ -1,0 +1,29 @@
+:root {
+  font: 16px/1.5 "Inter", system-ui, sans-serif;
+  color: #24261e;
+  background: #f5f3ed;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(100% - 32px, 600px); margin: clamp(32px, 10vh, 100px) auto; }
+h1 { margin: 0; font-size: clamp(3rem, 11vw, 5rem); line-height: 1; letter-spacing: -.075em; }
+h1 span { color: #bf4415; }
+p { max-width: 46ch; color: #53564b; }
+section { margin-top: 32px; border: 1px solid #d5d4cb; border-radius: 16px; overflow: hidden; background: #fffefa; }
+header, form, .receipt { padding: clamp(16px, 4vw, 28px); }
+header { display: flex; align-items: baseline; justify-content: space-between; background: #282d24; color: #fffefa; }
+header strong { color: #d7ed9f; font-variant-numeric: tabular-nums; }
+.inputs { display: grid; grid-template-columns: minmax(0, 1fr) 5.2rem minmax(0, 1fr); gap: 12px; }
+label, small { font-size: .82rem; font-weight: 600; }
+input, select, button { font: inherit; }
+input, select { margin-top: 6px; width: 100%; padding: 10px 8px; border: 1px solid #acafa3; border-radius: 6px; background: white; color: inherit; }
+button { padding: 12px 18px; border: 0; border-radius: 6px; background: #a73d16; color: white; cursor: pointer; font-weight: 600; }
+form button { margin-top: 18px; width: 100%; }
+button:disabled { opacity: .58; cursor: default; }
+:focus-visible { outline: 3px solid #4976b1; outline-offset: 2px; }
+.receipt { border-top: 1px dashed #a3a797; }
+output { display: block; font-size: clamp(1.8rem, 6vw, 3rem); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#status:empty { display: none; }
+@media (max-width: 400px) {
+  .inputs { grid-template-columns: 1fr; }
+}

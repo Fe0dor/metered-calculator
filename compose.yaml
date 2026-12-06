@@ -1,0 +1,16 @@
+services:
+  calculator:
+    build: .
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - calculator-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=4).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+volumes:
+  calculator-data:
