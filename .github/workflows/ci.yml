@@ -7,10 +7,11 @@ permissions:
 
 jobs:
   acceptance:
+    name: Linux / Docker Engine
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build image
         run: docker build .
       - name: Start Compose and wait for readiness
@@ -31,3 +32,25 @@ jobs:
       - name: Stop Compose
         if: always()
         run: docker compose down -v
+
+  windows:
+    name: Windows Server 2025 / WSL 2
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Ubuntu on WSL 2
+        shell: pwsh
+        run: |
+          wsl.exe --set-default-version 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          wsl.exe --install --web-download --no-launch -d Ubuntu-24.04
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          wsl.exe --list --verbose
+      - name: Build and start the calculator from the Windows checkout
+        shell: pwsh
+        run: |
+          wsl.exe -d Ubuntu-24.04 -u root --cd "$env:GITHUB_WORKSPACE" -- bash .github/scripts/windows-build.sh
+      - name: Check HTTP API and billing from Windows
+        shell: pwsh
+        run: python tests/smoke.py

@@ -6,7 +6,7 @@
 
 ## Запуск
 
-Из корня репозитория выполните команду ниже и откройте [калькулятор](http://localhost:8080). Нужен Docker с Compose. Для другого порта используйте, например, `PORT=8081 docker compose up -d`. Отдельно собрать образ можно командой `docker build .`.
+Из корня репозитория выполните команду ниже и откройте [калькулятор](http://localhost:8080). На Linux нужен Docker Engine с Compose, на Windows — Docker Desktop в режиме Linux-контейнеров (WSL 2). Для другого порта добавьте строку `PORT=8081` в файл `.env` рядом с `compose.yaml`. Отдельно собрать образ можно командой `docker build .`.
 
 ```sh
 docker compose up -d
@@ -24,6 +24,8 @@ curl -i http://localhost:8080/health
 python3 tests/smoke.py
 docker compose down
 ```
+
+В Windows PowerShell используйте `curl.exe -i http://localhost:8080/health` и `py -3 tests/smoke.py`.
 
 Тесты работают через опубликованный порт и создают собственные кошельки. Для другого адреса задайте `BASE_URL`. Обычный `docker compose down` сохраняет данные. На каждый push GitHub Actions собирает образ, запускает Compose и проверяет API, состав образа и сохранность кошелька после пересоздания контейнера.
 
