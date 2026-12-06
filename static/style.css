@@ -27,3 +27,41 @@ output { display: block; font-size: clamp(1.8rem, 6vw, 3rem); overflow-wrap: any
 @media (max-width: 400px) {
   .inputs { grid-template-columns: 1fr; }
 }
+
+#open-payment { margin-top: 16px; }
+dialog {
+  width: min(100% - 32px, 430px);
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid #d5d4cb;
+  border-radius: 16px;
+  background: #fffefa;
+  color: inherit;
+}
+dialog::backdrop { background: rgb(36 38 30 / 60%); }
+dialog h2 { margin: 0; }
+.credit-package { display: block; margin-bottom: 12px; }
+.card-details { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.secondary { background: #eeece4; color: #24261e; }
+#payment-status:empty { display: none; }
+#payment-confirmation {
+  position: fixed;
+  z-index: 1;
+  top: 16px;
+  right: 16px;
+  width: min(250px, 100% - 32px);
+  padding: 12px;
+  border: 1px solid #d5d4cb;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(36 38 30 / 18%);
+  background: #fffefa;
+  text-align: center;
+  pointer-events: none;
+}
+#payment-confirmation img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 8px;
+  border-radius: 6px;
+}

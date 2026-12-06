@@ -34,8 +34,14 @@ jobs:
       - name: Check wallet persistence across container replacement
         run: |
           token=$(curl -fsS -X POST http://localhost:8080/wallets | jq -er .token)
+          empty_token=$(curl -fsS -X POST http://localhost:8080/wallets | jq -er .token)
+          for n in {1..10}; do
+            curl -fsS -H "Authorization: Bearer $empty_token" -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" \
+              --json '{"left":"1","operator":"+","right":"1"}' http://localhost:8080/calculate | jq -e ".balance == $((10 - n))"
+          done
           docker compose up -d --force-recreate --wait --wait-timeout 60
           curl -fsS -H "Authorization: Bearer $token" http://localhost:8080/wallet | jq -e '.balance == 10'
+          curl -fsS -H "Authorization: Bearer $empty_token" http://localhost:8080/wallet | jq -e '.balance == 0'
       - name: Check files in the image
         run: |
           docker compose exec -T calculator python -c "from pathlib import Path; assert {p.name for p in Path('/app').iterdir()} == {'server.py', 'static', 'data'}"
@@ -61,17 +67,48 @@ jobs:
           wsl.exe --install --web-download --no-launch -d Ubuntu-24.04
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           wsl.exe --list --verbose
-      - name: Build and start the calculator from the Windows checkout
+      - name: Install browser test dependencies
+        run: python -m pip install -r tests/requirements.txt
+      - name: Run Docker in WSL and test from Windows
         shell: pwsh
         run: |
-          wsl.exe -d Ubuntu-24.04 -u root --cd "$env:GITHUB_WORKSPACE" -- bash .github/scripts/windows-build.sh
-      - name: Check HTTP API and billing from Windows
-        shell: pwsh
-        run: python tests/smoke.py
-      - name: Check browser retries and balances across tabs
-        run: |
-          python -m pip install -r tests/requirements.txt
-          python tests/browser.py
+          # Keep a foreground WSL command alive for the lifetime of the tests.
+          $wslJob = Start-Job -ArgumentList "$env:GITHUB_WORKSPACE" -ScriptBlock {
+            param($checkout)
+            wsl.exe -d Ubuntu-24.04 -u root --cd "$checkout" -- bash .github/scripts/windows-build.sh
+            if ($LASTEXITCODE -ne 0) { throw "WSL exited with code $LASTEXITCODE" }
+          }
+
+          try {
+            $deadline = (Get-Date).AddMinutes(6)
+            while ($true) {
+              Receive-Job -Job $wslJob -ErrorAction Continue
+              if ($wslJob.State -ne 'Running') {
+                throw "WSL exited before the Windows tests finished."
+              }
+
+              $health = $null
+              try {
+                $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health' -TimeoutSec 2
+              } catch {
+                # Docker and localhost forwarding are still starting.
+              }
+              if ($health.status -eq 'ready') { break }
+              if ((Get-Date) -ge $deadline) {
+                throw "The calculator did not become ready from Windows."
+              }
+              Start-Sleep -Seconds 2
+            }
+
+            python tests/smoke.py
+            if ($LASTEXITCODE -ne 0) { throw "HTTP tests failed." }
+            python tests/browser.py
+            if ($LASTEXITCODE -ne 0) { throw "Browser tests failed." }
+          } finally {
+            Stop-Job -Job $wslJob
+            Receive-Job -Job $wslJob -ErrorAction Continue
+            Remove-Job -Job $wslJob
+          }
 
   build-release:
     name: Build and check linux/${{ matrix.arch }}
