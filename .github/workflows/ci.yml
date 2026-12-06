@@ -34,8 +34,14 @@ jobs:
       - name: Check wallet persistence across container replacement
         run: |
           token=$(curl -fsS -X POST http://localhost:8080/wallets | jq -er .token)
+          empty_token=$(curl -fsS -X POST http://localhost:8080/wallets | jq -er .token)
+          for n in {1..10}; do
+            curl -fsS -H "Authorization: Bearer $empty_token" -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" \
+              --json '{"left":"1","operator":"+","right":"1"}' http://localhost:8080/calculate | jq -e ".balance == $((10 - n))"
+          done
           docker compose up -d --force-recreate --wait --wait-timeout 60
           curl -fsS -H "Authorization: Bearer $token" http://localhost:8080/wallet | jq -e '.balance == 10'
+          curl -fsS -H "Authorization: Bearer $empty_token" http://localhost:8080/wallet | jq -e '.balance == 0'
       - name: Check files in the image
         run: |
           docker compose exec -T calculator python -c "from pathlib import Path; assert {p.name for p in Path('/app').iterdir()} == {'server.py', 'static', 'data'}"

@@ -60,7 +60,6 @@ def initialize():
                 PRIMARY KEY (token, request_id)
             );
         """)
-        db.execute("UPDATE wallets SET balance=? WHERE balance=0", (STARTING_CREDITS,))
 
 
 def balance(db, token):
